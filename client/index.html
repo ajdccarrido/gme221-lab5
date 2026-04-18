@@ -1,0 +1,164 @@
+<!DOCTYPE html> 
+<html lang="en"> 
+ 
+<head> 
+    <meta charset="UTF-8"> 
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"> 
+    <title>Flood Hazard Map</title> 
+ 
+    <!-- Include Leaflet CSS --> 
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" /> 
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script> 
+ 
+    <style> 
+        /* Set the size of the map */ 
+        #map { 
+            height: 600px; 
+            width: 100%; 
+        } 
+    </style> 
+</head> 
+ 
+<body> 
+    <h1>Flood Hazard Map Generator</h1> 
+ 
+    <!-- Input for the flood threshold --> 
+    <label for="flood_threshold">Enter Flood Threshold (Elevation in meters): </label> 
+    <input type="number" id="flood_threshold" value="20" step="1"> 
+ 
+    <!-- Button to generate the flood hazard map --> 
+    <button onclick="getFloodHazardMap()">Compute Hazard</button> 
+
+    <!-- Input for the 'ass_actual value' -->
+    <label for="ass_actual">Enter Ass Actual for Parcels: </label>
+    <select name="ass_actual" id="ass_actual">
+        <option value="AA">AA</option>
+        <option value="AC">AC</option>
+        <option value="AGI">AGI</option>
+        <option value="AI">AI</option>
+        <option value="AIL">AIL</option>
+        <option value="AL">AL</option>
+        <option value="AR">AR</option>
+        <option value="ARE">ARE</option>
+        <option value="ARK">ARK</option>
+        <option value="CA">CA</option>
+        <option value="CRK">CRK</option>
+        <option value="EA">EA</option>
+        <option value="EXA">EXA</option>
+        <option value="GS">GS</option>
+        <option value="O">O</option>
+        <option value="RD">RD</option>
+        <option value="RE">RE</option>
+        <option value="RG">RG</option>
+        <option value="SC">SC</option>
+        <option value="SD">SD</option>
+        <option value="SL">SL</option>
+        <option value="T">T</option>
+        <option value="WW">WW</option>
+    </select>
+
+    <!-- Button to fetch and display parcels --> 
+    <button onclick="getParcels()">Fetch Parcels</button> 
+ 
+    <!-- Button to toggle the visibility of the image overlay --> 
+    <button onclick="toggleImageOverlay()">Toggle Hazard Map Overlay</button> 
+ 
+    <!-- Leaflet map container --> 
+    <div id="map"></div> 
+ 
+    <script> 
+        // Initialize the Leaflet map 
+        const map = L.map('map').setView([14.8079, 121.0306], 13);  // Default location, you can set the coordinates 
+        // to your region 
+ 
+        // Add a base layer (you can use any public tile service) 
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { 
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' 
+        }).addTo(map); 
+ 
+        let imageOverlay = null;  // Variable to hold the current image overlay 
+        let overlayVisible = false;  // Track whether the overlay is visible or not 
+        let parcelsLayer = null;  // Variable to hold parcels layer 
+ 
+        function getFloodHazardMap() { 
+            // Get the flood threshold value from the input 
+            const threshold = document.getElementById("flood_threshold").value; 
+ 
+            // Make an API request to Flask to generate the map 
+            fetch(`http://localhost:5000/api/flood_hazard_map?flood_threshold=${threshold}`) 
+                .then(response => response.json())  // Expect JSON with the image URL and bounds 
+                .then(data => { 
+                    // Get the bounds from the response 
+                    const bounds = [ 
+                        [data.bounds.ymin, data.bounds.xmin], // Southwest corner 
+                        [data.bounds.ymax, data.bounds.xmax]  // Northeast corner 
+                    ]; 
+ 
+                    // Cache-busting mechanism 
+                    const imgURL = `${data.imgURL}?t=${new Date().getTime()}`;  // Add timestamp to avoid caching issues 
+ 
+                    // Remove the previous image overlay if it exists 
+                    if (imageOverlay) { 
+                        imageOverlay.remove();  // Remove the current overlay from the map 
+                    } 
+ 
+                    // Create a new image overlay and add it to the map 
+                    imageOverlay = L.imageOverlay(imgURL, bounds).addTo(map); 
+ 
+                    // Optionally, zoom to the bounds of the overlay 
+                    map.fitBounds(bounds); 
+                }) 
+                .catch(error => { 
+                    console.error('Error fetching flood hazard map:', error); 
+                }); 
+        } 
+ 
+        // Function to toggle the visibility of the image overlay 
+        function toggleImageOverlay() { 
+            if (overlayVisible) { 
+                if (imageOverlay) { 
+                    imageOverlay.remove();  // Remove the overlay from the map 
+                } 
+                overlayVisible = false;  // Set the overlay to hidden 
+            } else { 
+                if (imageOverlay) { 
+                    imageOverlay.addTo(map);  // Add the overlay to the map 
+                } 
+                overlayVisible = true;  // Set the overlay to visible 
+            } 
+        }
+
+        function getParcels() { 
+            // Get the ass_actual value from the input 
+            const assActual = document.getElementById("ass_actual").value; 
+ 
+            // Make an API request to Flask to fetch parcels for the given ass_actual value 
+            fetch(`http://localhost:5000/api/parcels?ass_actual=${assActual}`) 
+                .then(response => response.json())  // Expect GeoJSON data of parcels 
+                .then(data => { 
+                    // If parcelsLayer exists, remove it from the map 
+                    if (parcelsLayer) { 
+                        parcelsLayer.remove();
+
+                    } 
+
+                    // Create a GeoJSON layer and add it to the map 
+                    parcelsLayer = L.geoJSON(data, { 
+                        onEachFeature: function (feature, layer) { 
+
+                        // Add a popup to display information about the parcel 
+                        layer.bindPopup(`<b>Actual Use:</b> ${assActual}<br>`); 
+                        } 
+                    }).addTo(map); 
+
+                    // Optional: Fit map bounds to the parcels 
+                    map.fitBounds(parcelsLayer.getBounds()); 
+                })
+                .catch(error => { 
+                console.error('Error fetching parcels:', error); 
+                }); 
+        }
+    </script> 
+</body> 
+ 
+</html>
